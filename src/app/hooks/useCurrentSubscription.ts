@@ -18,7 +18,7 @@ const STALE_MS = 60_000;
  * Fetches /api/subscriptions/current with a 60s stale window and revalidates
  * on tab focus. Used by Pricing.tsx (CTA labels per card) and the Account tab.
  */
-export function useCurrentSubscription(enabled: boolean = true): UseCurrentSubscriptionResult {
+export function useCurrentSubscription(enabled = true, includeBillingStatus = false): UseCurrentSubscriptionResult {
   const [data, setData] = useState<CurrentSubscriptionResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(enabled);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +30,7 @@ export function useCurrentSubscription(enabled: boolean = true): UseCurrentSubsc
     setLoading(true);
     const promise = (async () => {
       try {
-        const response = await getCurrentSubscription();
+        const response = await getCurrentSubscription(includeBillingStatus);
         setData(response);
         setError(null);
         lastFetchedAt.current = Date.now();
@@ -43,7 +43,7 @@ export function useCurrentSubscription(enabled: boolean = true): UseCurrentSubsc
     })();
     inFlight.current = promise;
     return promise;
-  }, []);
+  }, [includeBillingStatus]);
 
   useEffect(() => {
     if (!enabled) {
