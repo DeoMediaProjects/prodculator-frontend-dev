@@ -25,6 +25,10 @@ export interface SubscriptionRecord {
 
 export interface CurrentSubscriptionResponse {
   subscription: SubscriptionRecord | null;
+  billing?: {
+    state: 'cancelled' | 'ending' | 'overdue' | 'renewing';
+    date: string | null;
+  } | null;
   plan: string;
   pending_plan: string | null;
   past_due_since: string | null;
@@ -49,8 +53,11 @@ export interface ChangePlanResponse {
   effective_at: string | null;
 }
 
-export async function getCurrentSubscription(): Promise<CurrentSubscriptionResponse> {
-  return apiClient.get<CurrentSubscriptionResponse>('/api/subscriptions/current', { auth: true });
+export async function getCurrentSubscription(includeBillingStatus = false): Promise<CurrentSubscriptionResponse> {
+  const path = includeBillingStatus
+    ? '/api/subscriptions/current?include_billing_status=true'
+    : '/api/subscriptions/current';
+  return apiClient.get<CurrentSubscriptionResponse>(path, { auth: true });
 }
 
 export async function previewPlanChange(targetPriceId: string): Promise<PreviewChangeResponse> {
