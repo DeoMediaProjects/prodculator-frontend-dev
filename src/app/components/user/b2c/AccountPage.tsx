@@ -62,7 +62,7 @@ export function AccountPage() {
   const t = tokens(mode);
   const { user, userLogout } = useAuth();
   const { enqueueSnackbar } = useSnackbar();
-  const { data: subData } = useCurrentSubscription(!!user);
+  const { data: subData } = useCurrentSubscription(!!user, true);
   // subscription record shape varies; read optional fields defensively.
   const subscription = (subData?.subscription ?? null) as null | Record<string, any>;
 
@@ -121,10 +121,15 @@ export function AccountPage() {
   }, []);
 
   const latestPaid = useMemo(() => invoices.find((i) => i.status === 'paid') || invoices[0], [invoices]);
-  const renews = subscription?.current_period_end
-    ? new Date(String(subscription.current_period_end).length > 10 ? String(subscription.current_period_end) : Number(subscription.current_period_end) * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-    : null;
-  const cancelAtPeriodEnd = subData?.cancel_at_period_end ?? subscription?.cancel_at_period_end ?? false;
+  const billing = subData?.billing;
+  const billingDate = billing?.date ? fmtDate(new Date(billing.date).getTime() / 1000) : null;
+  const billingLabels = {
+    cancelled: 'Cancelled',
+    ending: billingDate ? `Ends on ${billingDate}` : 'Cancellation scheduled',
+    overdue: 'Overdue',
+    renewing: billingDate ? `Renews ${billingDate}` : null,
+  };
+  const billingLabel = billing ? billingLabels[billing.state] : null;
   const cardBrand = subscription?.card_brand || subscription?.brand;
   const cardLast4 = subscription?.card_last4 || subscription?.last4;
 
@@ -277,9 +282,9 @@ export function AccountPage() {
         <Box sx={cardSx}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
             {heading(WorkspacePremiumOutlined, 'Subscription')}
-            {renews && (
+            {billingLabel && (
               <Box sx={{ border: `1px solid ${t.border}`, color: t.textSecondary, borderRadius: '8px', px: 1.2, py: 0.4, fontSize: 11.5, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                {cancelAtPeriodEnd ? `Cancels ${renews}` : `Renews ${renews}`}
+                {billingLabel}
               </Box>
             )}
           </Box>
