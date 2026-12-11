@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Typography, Button, TextField, MenuItem, Avatar, Checkbox, IconButton, CircularProgress,
@@ -120,8 +120,10 @@ export function AccountPage() {
     return () => { cancelled = true; };
   }, []);
 
-  const latestPaid = useMemo(() => invoices.find((i) => i.status === 'paid') || invoices[0], [invoices]);
   const billing = subData?.billing;
+  const planPriceInvoice = plan !== 'FREE' && billing && billing.state !== 'cancelled'
+    ? invoices.find((invoice) => invoice.status === 'paid')
+    : undefined;
   const billingDate = billing?.date ? fmtDate(new Date(billing.date).getTime() / 1000) : null;
   const billingLabels = {
     cancelled: 'Cancelled',
@@ -288,15 +290,15 @@ export function AccountPage() {
               </Box>
             )}
           </Box>
-          {latestPaid ? (
+          {planPriceInvoice ? (
             <Typography sx={{ fontSize: 30, fontWeight: 800, color: t.textPrimary }}>
-              {money(latestPaid.amount_paid, latestPaid.currency)}<span style={{ fontSize: 14, color: t.textSecondary, fontWeight: 500 }}> / month</span>
+              {money(planPriceInvoice.amount_paid, planPriceInvoice.currency)}<span style={{ fontSize: 14, color: t.textSecondary, fontWeight: 500 }}> / month</span>
             </Typography>
           ) : (
             <Typography sx={{ fontSize: 20, fontWeight: 800, color: t.textPrimary }}>{plan} plan</Typography>
           )}
           <Typography sx={{ color: t.textSecondary, fontSize: 13, mb: 2 }}>
-            {latestPaid ? `${plan} plan · ` : ''}{plan === 'STUDIO' ? 'Unlimited reports' : 'Report allowance per period'}
+            {planPriceInvoice ? `${plan} plan · ` : ''}{plan === 'STUDIO' ? 'Unlimited reports' : 'Report allowance per period'}
           </Typography>
           {(cardBrand || cardLast4) && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, border: `1px solid ${t.border}`, borderRadius: '10px', p: 1.5, mb: 2 }}>
