@@ -614,5 +614,6 @@ export async function getScenarioQuestions(
   });
   return apiClient.get<ScenarioQuestionsResponse>(
     `/api/scenarios/questions?${params.toString()}`,
+    { auth: true },
   );
 }
