@@ -151,7 +151,7 @@ export function TermsOfService() {
             Your use of the Platform is also governed by our <Link href="/privacy" sx={{ color: t.gold }}>Privacy Policy</Link>. We are committed to GDPR compliance and do not collect or store PII beyond what is necessary for account management and billing.
           </Typography>
           <Typography>
-            <strong>8.1 Script Confidentiality:</strong> We treat all uploaded scripts as confidential. Generating your report requires script content to be transmitted over an encrypted connection to the artificial intelligence service providers identified in section 8.2, which process it solely to perform the analysis you requested. Apart from that processing, we do not sell your scripts, disclose them to third parties for those parties' own independent purposes, use them for advertising, or use them to train our own models. We do not write the uploaded file itself to persistent storage; script text is extracted in memory for analysis.
+            <strong>8.1 Script Confidentiality:</strong> We treat all uploaded scripts as confidential. Generating your report requires script content to be transmitted over an encrypted connection to the artificial intelligence service provider identified in section 8.2 for the purpose of performing the analysis you requested. Apart from that processing, we do not sell your scripts, disclose them to third parties for those parties' own independent purposes, use them for advertising, or use them to train our own models. We do not write the uploaded file itself to persistent storage; script text is extracted in memory for analysis.
           </Typography>
 
           {/*
@@ -160,25 +160,24 @@ export function TermsOfService() {
             NOT established anywhere in the repo or in any agreement available
             here, and must be confirmed against the signed provider terms and the
             live account settings before being asserted in user-facing text:
-              - whether Anthropic or OpenAI retain submitted prompts, and for how long;
-              - whether either provider's terms exclude API inputs from training
+              - whether Google retains submitted prompts, and for how long;
+              - whether Google's terms exclude API inputs from training
                 of their general-purpose models;
-              - whether either account has opted into any model-improvement or
+              - whether the account has opted into any model-improvement or
                 data-sharing programme in the provider console;
               - DPA status, subprocessor status, and any express confidentiality
-                undertaking for each provider;
-              - whether zero data retention is enabled on either account.
-            What IS verified in code, and is all that 8.2 claims: the API clients
-            are constructed with an API key and timeout only, and the application
-            sends no feedback, evaluation, fine-tuning or model-improvement
-            payload to either provider. Do not upgrade this wording from the
-            providers' public marketing pages.
+                undertaking for the provider;
+              - whether zero data retention is enabled on the account.
+            What IS verified for the Gemini-only rollout: the application uses
+            the Gemini API for report-generation requests and sends no feedback,
+            evaluation, fine-tuning or model-improvement payload. Do not upgrade
+            this wording from the provider's public marketing pages.
           */}
           <Typography>
-            <strong>8.2 Artificial Intelligence Processing:</strong> The Platform's analysis is performed with the assistance of third party artificial intelligence providers, and a report cannot be generated without sending your script to one of them. <strong>Anthropic</strong> is currently our primary provider. <strong>OpenAI</strong> is configured as an automatic failover, and will receive the same script content if the request to Anthropic fails, so that your report can still be produced. Script content may therefore be transmitted to either provider, in each case solely as necessary to deliver the analysis you requested. We do not submit your script to either provider for feedback, evaluation, fine tuning, or model improvement.
+            <strong>8.2 Artificial Intelligence Processing:</strong> The Platform's report analysis uses the <strong>Google Gemini API</strong>. Generating a script-based report requires sending script text to that provider for the requested analysis. We do not use another AI provider as an automatic failover: if Gemini is unavailable, report generation is unavailable. We do not submit your script to Google for feedback, evaluation, fine-tuning or model improvement.
           </Typography>
           <Typography>
-            We make no representation in these Terms about either provider's own data retention periods, their use of submitted data for training their general purpose models, or the specific contractual protections we hold with them. If you require documented assurances on those points before uploading material, contact us and we will confirm the current position in writing.
+            We make no representation in these Terms about Google's own data retention periods, use of submitted data for training general-purpose models, or the specific contractual protections we hold with Google. If you require documented assurances on those points before uploading material, contact us and we will confirm the current position in writing.
           </Typography>
           <Typography>
             <strong>8.3 Enterprise Data Security:</strong> Enterprise clients with API access receive encrypted connections (HTTPS/TLS) and may request data processing agreements (DPAs) upon request.
