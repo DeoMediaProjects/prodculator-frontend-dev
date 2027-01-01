@@ -154,11 +154,11 @@ export function PrivacyPolicy() {
             repository's own code and configuration. The following contractual
             facts are NOT established anywhere in the repo and must be confirmed
             against the signed agreements before being asserted here:
-              - whether Anthropic and OpenAI retain submitted prompts, and for how long;
-              - whether either provider uses API inputs for model training;
-              - whether a DPA is in place with either provider;
-              - whether zero data retention is enabled on either account;
-              - each provider's subprocessor status for personal data;
+              - whether Google retains submitted prompts, and for how long;
+              - whether Google uses API inputs for model training;
+              - whether a DPA is in place with Google;
+              - whether zero data retention is enabled on the account;
+              - Google's subprocessor status for personal data;
               - any express confidentiality undertaking.
             Do not soften or expand this section using the providers' public
             marketing pages. See the handover note accompanying this change.
@@ -170,16 +170,16 @@ export function PrivacyPolicy() {
             Generating a report is an AI assisted process, and it cannot be performed without sending your script to an AI provider. When you upload a script, its text is transmitted over an encrypted connection to a third party AI service provider, which analyses it and returns the structured findings we assemble into your report.
           </Typography>
           <Typography>
-            Our primary provider is <strong>Anthropic</strong> (the Claude family of models). We also maintain <strong>OpenAI</strong> as an automatic failover: if Anthropic is unavailable at the moment you request a report, the same script content is sent to OpenAI instead so that your report can still be produced. Both providers therefore receive script content in the ordinary course of delivering the service.
+            Our AI provider for Scriptelligence report generation is the <strong>Google Gemini API</strong>. We do not configure an alternative AI provider for these requests. If Gemini is unavailable, report generation is unavailable rather than sending the script to another AI provider.
           </Typography>
           <Typography>
-            These providers act only in connection with delivering this functionality. They are given your script for the sole purpose of producing the analysis you asked for, and we do not authorise them to use it to market to you or to pursue their own unrelated purposes. This processing should not be confused with selling your script, publishing it, or exploiting it for any purpose other than generating your report.
+            We send script text to Google for the purpose of producing the analysis you asked for. We do not submit that text for advertising, feedback, fine-tuning or model improvement. This processing should not be confused with selling your script, publishing it, or exploiting it for any purpose other than generating your report.
           </Typography>
           <Typography>
             We do not store the uploaded file itself. Script text is extracted in memory to be analysed and is not written to our own file storage; what we retain is the resulting report, and, only if you have consented under section 4.6, the pseudonymised production metadata described there.
           </Typography>
           <Typography sx={{ fontStyle: 'italic' }}>
-            We describe above only what we control and can verify. We do not make representations in this policy about our AI providers' internal data retention periods, their model training practices, or the specific contractual protections in place with them. If you are an enterprise customer, a film commission, or a rights holder and you need documented assurances on those points before uploading material, contact us and we will provide the current position in writing.
+            We describe above only what we control and can verify. We do not make representations in this policy about Google's internal data retention periods, model training practices, or the specific contractual protections in place. If you are an enterprise customer, a film commission, or a rights holder and you need documented assurances on those points before uploading material, contact us and we will provide the current position in writing.
           </Typography>
 
           <Typography sx={{ fontWeight: 700, color: t.gold, mt: 3, mb: 1 }}>
@@ -191,7 +191,7 @@ export function PrivacyPolicy() {
           <ul>
             <li><strong>Payment Processors:</strong> Stripe (for payment processing)</li>
             <li><strong>Email Service:</strong> Brevo/AWS SES (for transactional emails and automated Business Intelligence report delivery)</li>
-            <li><strong>AI Processing:</strong> Anthropic (primary) and OpenAI (failover), which receive uploaded script content solely to generate the report you requested, as described in section 5.1</li>
+            <li><strong>AI Processing:</strong> Google Gemini API, which receives script text for report generation as described in section 5.1</li>
             <li><strong>Cloud Infrastructure:</strong> AWS/Google Cloud (for hosting and data storage)</li>
             <li><strong>Analytics:</strong> Google Analytics (anonymized usage data only; no PII)</li>
             <li><strong>Legal Requirements:</strong> When required by law, court order, or to protect our rights</li>
