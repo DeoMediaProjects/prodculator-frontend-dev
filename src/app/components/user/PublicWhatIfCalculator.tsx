@@ -72,7 +72,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Incentive Strength', pct: '30%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '15%', note: 'bankability & payment track record' },
     { label: 'Cost Efficiency', pct: '20%', note: 'curated territory cost rating' },
-    { label: 'Currency Advantage', pct: '15%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '15%', note: 'neutral until sourced cost or FX-risk data is available' },
     { label: 'Crew Depth', pct: '10%', note: 'territory tier rating' },
     { label: 'Infrastructure', pct: '10%', note: 'territory tier rating' },
   ],
@@ -80,7 +80,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Incentive Strength', pct: '45%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '15%', note: 'bankability & payment track record' },
     { label: 'Cost Efficiency', pct: '15%', note: 'curated territory cost rating' },
-    { label: 'Currency Advantage', pct: '15%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '15%', note: 'neutral until sourced cost or FX-risk data is available' },
     { label: 'Crew Depth', pct: '5%', note: 'territory tier rating' },
     { label: 'Infrastructure', pct: '5%', note: 'territory tier rating' },
   ],
@@ -90,7 +90,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Cost Efficiency', pct: '20%', note: 'curated territory cost rating' },
     { label: 'Incentive Strength', pct: '15%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '10%', note: 'bankability & payment track record' },
-    { label: 'Currency Advantage', pct: '10%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '10%', note: 'neutral until sourced cost or FX-risk data is available' },
   ],
 } as const;
 
@@ -438,7 +438,7 @@ export function PublicWhatIfCalculator() {
                   <Box sx={{ mb: 1 }}>
                     <Typography sx={{ fontWeight: 600, fontSize: '12px', color: '#fff' }}>Full Picture</Typography>
                     <Typography sx={{ fontSize: '11px', color: '#A0A7B8' }}>
-                      Balances incentives, currency advantages, and cost efficiency for total net savings
+                      Balances incentives, reliability, cost efficiency, crew and infrastructure
                     </Typography>
                   </Box>
                   <Box>
