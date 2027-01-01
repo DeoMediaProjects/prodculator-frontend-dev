@@ -24,6 +24,7 @@ import { useThemeMode } from '@/app/theme/AppTheme';
 import { useHeaderActions } from '@/app/components/user/b2c/headerActions';
 import {
   computeScenario,
+  formatScenarioFxRate,
   type ScenarioResponse,
   type TerritoryScenario,
 } from '@/services/calculator.service';
@@ -61,16 +62,6 @@ function formatCurrencyLabel(amount: number, symbol: string): string {
   if (amount >= 1_000_000) return `${symbol}${(amount / 1_000_000).toFixed(1)}M`;
   if (amount >= 1_000) return `${symbol}${(amount / 1_000).toFixed(0)}K`;
   return `${symbol}${amount.toFixed(0)}`;
-}
-
-function formatLargeNumber(amount: number, symbol: string): string {
-  return `${symbol}${amount.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-}
-
-function valueColor(value: number): string {
-  if (value > 0) return '#1A8C4E';
-  if (value < 0) return '#C17D10';
-  return '#999999';
 }
 
 // ── Shared styles ─────────────────────────────────────────────────────────────
@@ -115,7 +106,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Incentive Strength', pct: '30%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '15%', note: 'bankability & payment track record' },
     { label: 'Cost Efficiency', pct: '20%', note: 'curated territory cost rating' },
-    { label: 'Currency Advantage', pct: '15%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '15%', note: 'neutral until sourced cost or FX-risk data is available' },
     { label: 'Crew Depth', pct: '10%', note: 'territory tier rating' },
     { label: 'Infrastructure', pct: '10%', note: 'territory tier rating' },
   ],
@@ -123,7 +114,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Incentive Strength', pct: '45%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '15%', note: 'bankability & payment track record' },
     { label: 'Cost Efficiency', pct: '15%', note: 'curated territory cost rating' },
-    { label: 'Currency Advantage', pct: '15%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '15%', note: 'neutral until sourced cost or FX-risk data is available' },
     { label: 'Crew Depth', pct: '5%', note: 'territory tier rating' },
     { label: 'Infrastructure', pct: '5%', note: 'territory tier rating' },
   ],
@@ -133,7 +124,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Cost Efficiency', pct: '20%', note: 'curated territory cost rating' },
     { label: 'Incentive Strength', pct: '15%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '10%', note: 'bankability & payment track record' },
-    { label: 'Currency Advantage', pct: '10%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '10%', note: 'neutral until sourced cost or FX-risk data is available' },
   ],
 } as const;
 
@@ -211,13 +202,13 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
     if (!territories.length) return;
 
     const header = [
-      'Territory', 'Programme', 'Rate', 'Bankability', 'FRS', 'FRS Verdict', 'Est. Incentive', 'Currency Advantage Score',
-      'Net Saving', 'Min Spend', 'Payment Timeline', 'Overall Score',
+      'Territory', 'Programme', 'Rate', 'Bankability', 'FRS', 'FRS Verdict', 'Est. Incentive',
+      'FX Conversion', 'FX Rate Date', 'Est. Incentive Total', 'Min Spend', 'Payment Timeline', 'Overall Score',
     ];
     const rows = territories.map((t) => [
       t.territory, t.programme, t.rate_display,
       t.bankability_label ?? '', t.financial_return_score != null ? String(t.financial_return_score) : '', t.financial_return_verdict ?? '',
-      t.estimated_rebate_display, String(t.currency_advantage_score),
+      t.estimated_rebate_display, formatScenarioFxRate(t, scenario?.budget_currency ?? budgetCurrency), t.fx_rate_date ?? '',
       t.net_saving_display, t.min_spend ?? '', t.payment_timeline ?? '',
       String(t.overall_score),
     ]);
@@ -230,15 +221,7 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
     a.download = `what-if-calculator-${budgetCurrency}-${(budget / 1_000_000).toFixed(1)}M.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [territories, budget, budgetCurrency]);
-
-  // ── Currency advantage as monetary value ──────────────────────────────────
-  // Uses `budget` (original amount in budget currency) — not budget_gbp —
-  // so the result is already in the user's currency and can be shown with `sym`.
-  // This mirrors the backend: ca_value_gbp / budget_gbp * budget_original_amount.
-  function caValue(t: TerritoryScenario): number {
-    return budget * (t.currency_advantage_score - 50) / 200;
-  }
+  }, [territories, budget, budgetCurrency, scenario?.budget_currency]);
 
   // ── Score tooltip content ─────────────────────────────────────────────────
   const scoreWeights = SCORE_WEIGHTS_INFO[effPriority];
@@ -510,7 +493,7 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                   <Box sx={{ mb: 1 }}>
                     <Typography sx={{ fontWeight: 600, fontSize: '12px', color: '#fff' }}>Full Picture</Typography>
                     <Typography sx={{ fontSize: '11px', color: '#A0A7B8' }}>
-                      Balances incentives, currency advantages, and cost efficiency for total net savings
+                      Balances incentives, reliability, cost efficiency, crew and infrastructure
                     </Typography>
                   </Box>
                   <Box>
@@ -631,8 +614,8 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                 </Tooltip>
               </Box>
               <Box sx={{ width: '140px' }}><Typography sx={headerCellSx}>Est. Incentive</Typography></Box>
-              <Box sx={{ width: '140px' }}><Tooltip title="Estimated from territory score. Upload script for exact figures." placement="top"><Typography sx={headerCellSx}>~ Currency Adv.</Typography></Tooltip></Box>
-              <Box sx={{ width: '140px' }}><Typography sx={headerCellSx}>NET SAVING</Typography></Box>
+              <Box sx={{ width: '140px' }}><Tooltip title="Indicative exchange rate only. Currency denomination is not a cash saving." placement="top"><Typography sx={headerCellSx}>FX Rate</Typography></Tooltip></Box>
+              <Box sx={{ width: '140px' }}><Typography sx={headerCellSx}>EST. INCENTIVE TOTAL</Typography></Box>
               <Box sx={{ width: '110px' }}><Typography sx={headerCellSx}>Min Spend</Typography></Box>
               <Box sx={{ width: '120px' }}><Typography sx={headerCellSx}>Payment</Typography></Box>
               <Box sx={{ width: '80px' }}>
@@ -662,7 +645,6 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
             <Box sx={{ maxHeight: isFree ? 330 : 560, overflowY: isFree ? 'hidden' : 'auto' }}>
               {/* Data Rows */}
               {territories.map((t, index) => {
-                const caVal = caValue(t);
                 const locked = isFree && index >= FREE_VISIBLE;
                 const isTopScore = index === 0 && !isFree;
 
@@ -759,22 +741,13 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                       )}
                     </Box>
 
-                    {/* Currency Advantage */}
+                    {/* Currency conversion only, never a cash saving. */}
                     <Box sx={{ width: '140px' }}>
-                      {caVal !== 0 ? (
-                        <Tooltip title={t.currency_advantage_warning || `Score: ${t.currency_advantage_score}/100`}>
-                          <Typography
-                            sx={{
-                              fontFamily: font, fontWeight: 600, fontSize: '14px',
-                              color: valueColor(caVal),
-                            }}
-                          >
-                            {caVal > 0 ? '+' : ''}{formatLargeNumber(Math.round(caVal), sym)}
-                          </Typography>
-                        </Tooltip>
-                      ) : (
-                        <Typography sx={{ fontFamily: font, fontSize: '14px', color: pal.muted }}>N/A</Typography>
-                      )}
+                      <Tooltip title={t.fx_rate_date ? `Rate date: ${t.fx_rate_date}. Not a cost saving.` : 'Rate date unavailable.'}>
+                        <Typography sx={{ fontFamily: font, fontSize: '12px', color: pal.subtext }}>
+                          {formatScenarioFxRate(t, scenario?.budget_currency ?? budgetCurrency)}
+                        </Typography>
+                      </Tooltip>
                     </Box>
 
                     {/* Net Saving */}
@@ -869,13 +842,14 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                     : <Typography sx={{ fontFamily: font, fontSize: '14px', color: pal.muted }}>N/A</Typography>
                 ) },
                 { key: 'estimated_rebate_display', header: 'EST. INCENTIVE', width: '140px', render: (t2) => <Typography sx={{ fontFamily: font, fontWeight: 600, fontSize: '14px', color: '#1A8C4E' }}>{t2.estimated_rebate_display}{t2.vfx_uplift_display ? ` (+${t2.vfx_uplift_display} VFX)` : ''}</Typography> },
-                { key: 'currency_advantage', header: '~ CURRENCY ADV.', width: '140px', sortValue: (t2) => caValue(t2), render: (t2) => {
-                  const cv = caValue(t2);
-                  return cv !== 0
-                    ? <Typography sx={{ fontFamily: font, fontWeight: 600, fontSize: '14px', color: valueColor(cv) }}>{cv > 0 ? '+' : ''}{formatLargeNumber(Math.round(cv), sym)}</Typography>
-                    : <Typography sx={{ fontFamily: font, fontSize: '14px', color: pal.muted }}>N/A</Typography>;
-                } },
-                { key: 'net_saving_display', header: 'NET SAVING', width: '140px', render: (t2) => <Typography sx={{ fontFamily: font, fontWeight: 700, fontSize: '15px', color: '#D4AF37' }}>{t2.net_saving_display}</Typography> },
+                { key: 'fx_rate', header: 'FX RATE', width: '140px', sortValue: (t2) => t2.fx_rate ?? -1, render: (t2) => (
+                  <Tooltip title={t2.fx_rate_date ? `Rate date: ${t2.fx_rate_date}. Not a cost saving.` : 'Rate date unavailable.'}>
+                    <Typography sx={{ fontFamily: font, fontSize: '12px', color: pal.subtext }}>
+                      {formatScenarioFxRate(t2, scenario?.budget_currency ?? budgetCurrency)}
+                    </Typography>
+                  </Tooltip>
+                ) },
+                { key: 'net_saving_display', header: 'EST. INCENTIVE TOTAL', width: '140px', render: (t2) => <Typography sx={{ fontFamily: font, fontWeight: 700, fontSize: '15px', color: '#D4AF37' }}>{t2.net_saving_display}</Typography> },
                 { key: 'min_spend', header: 'MIN SPEND', width: '140px', render: (t2) => <Typography sx={{ fontFamily: font, fontSize: '13px', color: pal.subtext }}>{t2.min_spend || '—'}</Typography> },
                 { key: 'payment_timeline', header: 'PAYMENT', width: '200px', render: (t2) => <Tooltip title={t2.payment_timeline || ''}><Typography sx={{ fontFamily: font, fontSize: '13px', color: pal.subtext }}>{t2.payment_timeline || '—'}</Typography></Tooltip> },
                 { key: 'overall_score', header: 'SCORE /100', width: '100px', render: (t2) => <Typography sx={{ fontFamily: font, fontWeight: 700, fontSize: '14px', color: t2.overall_score >= 60 ? '#1A8C4E' : t2.overall_score >= 40 ? '#D4AF37' : '#999' }}>{t2.overall_score}<Typography component="span" sx={{ fontWeight: 400, fontSize: '11px', color: pal.muted }}>/100</Typography></Typography> },
