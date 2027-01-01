@@ -65,7 +65,7 @@ import {
   Tooltip,
 } from '@mui/material';
 import { useScript, mapReportToAnalysis } from '@/app/contexts/ScriptContext';
-import { generateReportPDF, downloadReportPDF, viewReportPDF } from '@/services/report-pdf.service';
+import { downloadReportPDF, viewReportPDF } from '@/services/report-pdf.service';
 import { apiClient, ApiError, ProjectDetails } from '@/services/api';
 import { useSnackbar } from 'notistack';
 // The canonical transparent mark, same asset and same inversion rule as
@@ -127,7 +127,6 @@ export function ReportViewer() {
   const { reportId } = useParams<{ reportId: string }>();
   const { analysis, setAnalysis } = useScript();
   const [tabValue, setTabValue] = useState(0);
-  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
   const [isViewingPDF, setIsViewingPDF] = useState(false);
   const [isDownloadingInvestorSummary, setIsDownloadingInvestorSummary] = useState(false);
@@ -268,7 +267,7 @@ export function ReportViewer() {
   const reportPdfError = (error: unknown, action: 'download' | 'open') => {
     const status = error instanceof ApiError ? error.status : undefined;
     if (status === 404) {
-      return 'This report has no stored PDF. Regenerate the report to produce a new one.';
+      return 'The saved report PDF is unavailable. No new analysis was generated. Please try again or contact support.';
     }
     if (status === 403) {
       return 'You do not have access to this report PDF.';
@@ -394,20 +393,6 @@ export function ReportViewer() {
       console.error('Excel export failed:', error);
     } finally {
       setIsExportingExcel(false);
-    }
-  };
-
-  const handleExportPDF = async () => {
-    if (!analysis) return;
-
-    setIsGeneratingPDF(true);
-    try {
-      await generateReportPDF(analysis);
-    } catch (error) {
-      console.error('PDF generation error:', error);
-      alert('Failed to generate PDF. Please try again.');
-    } finally {
-      setIsGeneratingPDF(false);
     }
   };
 
@@ -602,12 +587,12 @@ export function ReportViewer() {
                 <Button
                   size="small"
                   variant="outlined"
-                  startIcon={isGeneratingPDF ? <CircularProgress size={14} /> : <Download />}
+                  startIcon={isDownloadingPDF ? <CircularProgress size={14} /> : <Download />}
                   sx={outlinedGold}
-                  onClick={handleExportPDF}
-                  disabled={isGeneratingPDF}
+                  onClick={handleDownloadPDF}
+                  disabled={isDownloadingPDF}
                 >
-                  {isGeneratingPDF ? 'Preparing...' : 'Save PDF'}
+                  {isDownloadingPDF ? 'Preparing PDF...' : 'Recover PDF'}
                 </Button>
               )}
 
