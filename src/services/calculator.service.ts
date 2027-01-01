@@ -90,3 +90,14 @@ export async function computeScenario(
     return { data: null, error: message };
   }
 }
+
+/** Describe the exchange-rate pair without implying a monetary advantage. */
+export function formatScenarioFxRate(
+  territory: Pick<TerritoryScenario, 'fx_rate' | 'territory_currency'>,
+  budgetCurrency: string,
+): string {
+  const rate = territory.fx_rate;
+  if (rate == null || !Number.isFinite(rate) || rate <= 0 || !territory.territory_currency) return 'N/A';
+  const formatted = new Intl.NumberFormat('en-GB', { maximumSignificantDigits: 6 }).format(rate);
+  return `1 ${budgetCurrency} = ${formatted} ${territory.territory_currency}`;
+}
