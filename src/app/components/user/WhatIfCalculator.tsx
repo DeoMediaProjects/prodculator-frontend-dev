@@ -9,6 +9,7 @@ import {
   IconButton,
   Tooltip,
   Alert,
+  TextField,
   Select,
   MenuItem,
   type SelectChangeEvent,
@@ -24,8 +25,10 @@ import { useThemeMode } from '@/app/theme/AppTheme';
 import { useHeaderActions } from '@/app/components/user/b2c/headerActions';
 import {
   computeScenario,
+  formatScenarioFxRate,
   type ScenarioResponse,
   type TerritoryScenario,
+  type StatutoryScenarioInput,
 } from '@/services/calculator.service';
 
 // ── ISO → flag emoji ──────────────────────────────────────────────────────────
@@ -42,17 +45,17 @@ function isoToFlag(iso: string | null): string {
 const CURRENCY_SYMBOLS: Record<string, string> = {
   GBP: '\u00a3', USD: '$', EUR: '\u20ac', ZAR: 'R', CAD: 'C$', AUD: 'A$',
   NGN: '\u20a6', HUF: 'Ft', CZK: 'K\u010d', MAD: 'MAD', NZD: 'NZ$',
-  RON: 'RON', RSD: 'RSD',
+  RON: 'RON', RSD: 'RSD', KRW: '₩',
 };
 
-const CURRENCIES = ['GBP', 'USD', 'EUR', 'CAD', 'AUD', 'ZAR'] as const;
+const CURRENCIES = ['GBP', 'USD', 'EUR', 'CAD', 'AUD', 'ZAR', 'KRW'] as const;
 // Free-plan gating: preview the single top-ranked territory, blur the rest
 // behind an upgrade CTA; only the two headline currencies are selectable.
 const FREE_VISIBLE = 1;
 const FREE_CURRENCIES = ['USD', 'GBP'] as const;
 const FORMATS = [
   'Feature Film', 'TV Series', 'Limited Series', 'Documentary',
-  'Short Film', 'Animation', 'Animated Feature', 'Mini Series',
+  'Short Film', 'Animation', 'Animated Feature', 'Mini-Series',
   'Docuseries', 'Animation Series',
 ] as const;
 
@@ -61,16 +64,6 @@ function formatCurrencyLabel(amount: number, symbol: string): string {
   if (amount >= 1_000_000) return `${symbol}${(amount / 1_000_000).toFixed(1)}M`;
   if (amount >= 1_000) return `${symbol}${(amount / 1_000).toFixed(0)}K`;
   return `${symbol}${amount.toFixed(0)}`;
-}
-
-function formatLargeNumber(amount: number, symbol: string): string {
-  return `${symbol}${amount.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-}
-
-function valueColor(value: number): string {
-  if (value > 0) return '#1A8C4E';
-  if (value < 0) return '#C17D10';
-  return '#999999';
 }
 
 // ── Shared styles ─────────────────────────────────────────────────────────────
@@ -115,7 +108,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Incentive Strength', pct: '30%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '15%', note: 'bankability & payment track record' },
     { label: 'Cost Efficiency', pct: '20%', note: 'curated territory cost rating' },
-    { label: 'Currency Advantage', pct: '15%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '15%', note: 'neutral until sourced cost or FX-risk data is available' },
     { label: 'Crew Depth', pct: '10%', note: 'territory tier rating' },
     { label: 'Infrastructure', pct: '10%', note: 'territory tier rating' },
   ],
@@ -123,7 +116,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Incentive Strength', pct: '45%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '15%', note: 'bankability & payment track record' },
     { label: 'Cost Efficiency', pct: '15%', note: 'curated territory cost rating' },
-    { label: 'Currency Advantage', pct: '15%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '15%', note: 'neutral until sourced cost or FX-risk data is available' },
     { label: 'Crew Depth', pct: '5%', note: 'territory tier rating' },
     { label: 'Infrastructure', pct: '5%', note: 'territory tier rating' },
   ],
@@ -133,7 +126,7 @@ export const SCORE_WEIGHTS_INFO = {
     { label: 'Cost Efficiency', pct: '20%', note: 'curated territory cost rating' },
     { label: 'Incentive Strength', pct: '15%', note: 'rebate/credit value' },
     { label: 'Incentive Reliability', pct: '10%', note: 'bankability & payment track record' },
-    { label: 'Currency Advantage', pct: '10%', note: 'your budget vs local currency' },
+    { label: 'Currency Advantage', pct: '10%', note: 'neutral until sourced cost or FX-risk data is available' },
   ],
 } as const;
 
@@ -154,14 +147,18 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
   // Free users are locked to Maximise Incentive regardless of the toggle state.
   const effPriority: 'incentive' | 'full' | 'location' = isFree ? 'incentive' : priority;
   const [format, setFormat] = useState('Feature Film');
+  const [statutoryCosts, setStatutoryCosts] = useState<Record<string, Record<string, string>>>({});
+  const [editingProgramme, setEditingProgramme] = useState('');
+  const scenarioKey = (t: TerritoryScenario) => JSON.stringify([t.territory, t.programme_id]);
   const [baseline, setBaseline] = useState<'GB' | 'US'>('GB');
 
   // API response
   const [scenario, setScenario] = useState<ScenarioResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [_stale, setStale] = useState(false);
+  const [stale, setStale] = useState(false);
 
+  const requestSeq = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const sym = CURRENCY_SYMBOLS[budgetCurrency] || budgetCurrency + ' ';
@@ -169,12 +166,25 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
   // Debounced fetch
   const fetchScenario = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
+    const seq = ++requestSeq.current;
     setStale(true);
 
     timerRef.current = setTimeout(async () => {
       setLoading(true);
       setError(null);
 
+      const statutory_scenarios: StatutoryScenarioInput[] = Object.entries(statutoryCosts).map(([key, inputs]) => {
+        const [territory, programme_id] = JSON.parse(key) as [string, string];
+        return {
+          territory, programme_id,
+          calculation_inputs: Object.entries(inputs)
+            .filter(([, amount]) => amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0 && Number(amount) <= budget)
+            .map(([input_key, amount]) => ({
+              input_key, amount: Number(amount), currency: budgetCurrency,
+              input_status: 'planning_assumption', input_source: 'user_entered',
+            })),
+        };
+      });
       const { data, error: err } = await computeScenario({
         budget_amount: budget,
         budget_currency: budgetCurrency,
@@ -182,47 +192,71 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
         production_format: format,
         production_priority: effPriority,
         baseline,
+        calculation_mode: isFree ? 'planning' : 'statutory',
+        statutory_scenarios: isFree ? [] : statutory_scenarios,
       });
+
+      if (seq !== requestSeq.current) return;
 
       if (err) {
         setError(err);
+        setScenario(null);
       } else if (data) {
         setScenario(data);
       }
       setLoading(false);
       setStale(false);
     }, DEBOUNCE_MS);
-  }, [budget, budgetCurrency, vfxAllocation, priority, format, baseline]);
+  }, [budget, budgetCurrency, vfxAllocation, effPriority, format, baseline, isFree, statutoryCosts]);
 
   // Trigger fetch on any input change
   useEffect(() => {
     fetchScenario();
     return () => {
+      ++requestSeq.current;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [fetchScenario]);
 
   // ── Derived data ──────────────────────────────────────────────────────────
   const territories: TerritoryScenario[] = scenario?.territories ?? [];
+  const editableTerritories = territories.filter((t) => t.programme_id && Object.keys(t.statutory_questions ?? {}).length);
+  const selectedProgramme = editableTerritories.find((t) => scenarioKey(t) === editingProgramme) ?? editableTerritories[0];
+  const changeCurrency = (currency: string) => {
+    if (currency === budgetCurrency) return;
+    const rate = scenario?.budget_currency_rates?.[currency];
+    const converted = rate ? Math.round(budget * rate) : 0;
+    const max = currency === 'KRW' ? 100_000_000_000 : 100_000_000;
+    if (stale || !converted || converted > max) {
+      setError('A consistent quote or supported budget is unavailable for this currency.');
+      return;
+    }
+    setBudget(converted);
+    setBudgetCurrency(currency);
+    // Do not reinterpret amounts from a different currency as current costs.
+    setStatutoryCosts({});
+  };
+  const budgetMax = budgetCurrency === 'KRW' ? 100_000_000_000 : 100_000_000;
+  const exportDisabled = !territories.length || stale || loading || !!error;
 
 
   // ── Export ────────────────────────────────────────────────────────────────
   const handleExport = useCallback(() => {
-    if (!territories.length) return;
+    if (exportDisabled) return;
 
     const header = [
-      'Territory', 'Programme', 'Rate', 'Bankability', 'FRS', 'FRS Verdict', 'Est. Incentive', 'Currency Advantage Score',
-      'Net Saving', 'Min Spend', 'Payment Timeline', 'Overall Score',
+      'Territory', 'Programme', 'Calculation status', 'Calculation note', 'Qualifying expenditure', 'Rate', 'Bankability', 'FRS', 'FRS Verdict', 'Est. Incentive',
+      'FX Conversion', 'FX Rate Date', 'Est. Incentive Total', 'Min Spend', 'Payment Timeline', 'Overall Score',
     ];
     const rows = territories.map((t) => [
-      t.territory, t.programme, t.rate_display,
+      t.territory, t.programme, t.calculation_status ?? 'planning_estimate', t.calculation_note ?? '', t.qualifying_spend_display, t.rate_display,
       t.bankability_label ?? '', t.financial_return_score != null ? String(t.financial_return_score) : '', t.financial_return_verdict ?? '',
-      t.estimated_rebate_display, String(t.currency_advantage_score),
+      t.estimated_rebate_display, formatScenarioFxRate(t, scenario?.budget_currency ?? budgetCurrency), t.fx_rate_date ?? '',
       t.net_saving_display, t.min_spend ?? '', t.payment_timeline ?? '',
       String(t.overall_score),
     ]);
 
-    const csv = [header, ...rows].map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+    const csv = [header, ...rows].map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -230,15 +264,7 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
     a.download = `what-if-calculator-${budgetCurrency}-${(budget / 1_000_000).toFixed(1)}M.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [territories, budget, budgetCurrency]);
-
-  // ── Currency advantage as monetary value ──────────────────────────────────
-  // Uses `budget` (original amount in budget currency) — not budget_gbp —
-  // so the result is already in the user's currency and can be shown with `sym`.
-  // This mirrors the backend: ca_value_gbp / budget_gbp * budget_original_amount.
-  function caValue(t: TerritoryScenario): number {
-    return budget * (t.currency_advantage_score - 50) / 200;
-  }
+  }, [territories, budget, budgetCurrency, scenario?.budget_currency, exportDisabled]);
 
   // ── Score tooltip content ─────────────────────────────────────────────────
   const scoreWeights = SCORE_WEIGHTS_INFO[effPriority];
@@ -329,11 +355,11 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
   // instead, so no export button is registered for them.
   useHeaderActions(
     embedded && !isFree ? (
-      <Button variant="outlined" onClick={handleExport} disabled={!territories.length} sx={{ whiteSpace: 'nowrap' }}>
+      <Button variant="outlined" onClick={handleExport} disabled={exportDisabled} sx={{ whiteSpace: 'nowrap' }}>
         Export to CSV
       </Button>
     ) : null,
-    [embedded, isFree, territories.length],
+    [embedded, isFree, scenario, exportDisabled, budget, budgetCurrency],
   );
 
   return (
@@ -349,7 +375,7 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
               </Box>
               <Button
                 onClick={handleExport}
-                disabled={!territories.length}
+                disabled={exportDisabled}
                 sx={{
                   bgcolor: 'transparent', border: '1px solid rgba(245,200,0,0.4)', color: '#D4AF37',
                   fontFamily: font, fontWeight: 700, fontSize: '13px',
@@ -411,7 +437,8 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                 </Typography>
                 <Select
                   value={budgetCurrency}
-                  onChange={(e: SelectChangeEvent) => setBudgetCurrency(e.target.value)}
+                  onChange={(e: SelectChangeEvent) => changeCurrency(e.target.value)}
+                  disabled={stale || loading || !scenario}
                   size="small"
                   sx={{ ...selectSxLocal, minWidth: '80px' }}
                 >
@@ -420,14 +447,24 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                   ))}
                 </Select>
               </Box>
+              <TextField
+                label={`Exact budget (${budgetCurrency})`}
+                type="number" size="small" value={budget}
+                onChange={(e) => {
+                  const amount = Number(e.target.value);
+                  if (Number.isFinite(amount) && amount > 0 && amount <= budgetMax) setBudget(amount);
+                }}
+                inputProps={{ min: 1, max: budgetMax, step: 1 }}
+                sx={{ mb: 1, width: '100%' }}
+              />
               <Slider
                 value={budget}
                 onChange={(_, value) => setBudget(value as number)}
-                min={500000} max={50000000} step={100000}
+                min={1} max={budgetMax} step={budgetCurrency === 'KRW' ? 1000000 : 10000}
                 sx={sliderSxLocal}
               />
               <Typography sx={{ fontFamily: font, fontWeight: 400, fontSize: '11px', color: pal.label, mt: 1 }}>
-                Range: {sym}500K to {sym}50M
+                Maximum: {formatCurrencyLabel(budgetMax, sym)}
               </Typography>
             </Box>
 
@@ -446,7 +483,7 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                 sx={sliderSxLocal}
               />
               <Typography sx={{ fontFamily: font, fontWeight: 400, fontSize: '11px', color: pal.label, mt: 1, fontStyle: 'italic' }}>
-                Applies supplementary VFX credits where available
+                {isFree ? 'Indicative supplementary VFX estimate where available' : 'Supplementary credits require separate qualifying costs; not automatically added'}
               </Typography>
             </Box>
 
@@ -510,7 +547,7 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                   <Box sx={{ mb: 1 }}>
                     <Typography sx={{ fontWeight: 600, fontSize: '12px', color: '#fff' }}>Full Picture</Typography>
                     <Typography sx={{ fontSize: '11px', color: '#A0A7B8' }}>
-                      Balances incentives, currency advantages, and cost efficiency for total net savings
+                      Balances incentives, reliability, cost efficiency, crew and infrastructure
                     </Typography>
                   </Box>
                   <Box>
@@ -565,6 +602,45 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
             <LoadingSpinner size={40} message="Calculating scenarios..." />
           </Box>
         )}
+
+        {!isFree ? (
+          <Box sx={{ bgcolor: pal.cardBg, border: `1px solid ${pal.cardBorder}`, borderRadius: 2, p: 3, mb: 3 }}>
+            <Typography sx={{ fontFamily: font, fontWeight: 700, color: pal.value, mb: 1 }}>Statutory qualifying expenditure</Typography>
+            <Typography sx={{ fontFamily: font, fontSize: 13, color: pal.subtext, mb: 2 }}>
+              Enter the costs that meet the selected programme's definitions, not the whole production budget.
+              Leave unknown amounts blank and enter 0 only if the cost is nil. Results are conditional, not eligibility or funding confirmation.
+              Changing currency clears entered costs; changing programme does not carry over the previous programme's inputs.
+            </Typography>
+            {editableTerritories.length > 0 && selectedProgramme ? (
+              <>
+                <Select size="small" fullWidth value={scenarioKey(selectedProgramme)} onChange={(e) => setEditingProgramme(e.target.value)} sx={{ mb: 2 }}>
+                  {editableTerritories.map((t) => <MenuItem key={scenarioKey(t)} value={scenarioKey(t)}>{t.territory} • {t.programme}</MenuItem>)}
+                </Select>
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 2 }}>
+                  {Object.entries(selectedProgramme.statutory_questions ?? {}).map(([key, label]) => {
+                    const programmeKey = scenarioKey(selectedProgramme);
+                    const value = statutoryCosts[programmeKey]?.[key] ?? '';
+                    const invalid = value !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > budget);
+                    return <TextField key={key} label={`${label} (${budgetCurrency})`} type="number" size="small"
+                      value={value} error={invalid} helperText={invalid ? 'Enter an amount within the total budget.' : 'Leave blank if unknown'}
+                      inputProps={{ min: 0, max: budget, step: 'any' }}
+                      onChange={(e) => setStatutoryCosts((prev) => ({
+                        ...prev, [programmeKey]: { ...prev[programmeKey], [key]: e.target.value },
+                      }))}
+                    />;
+                  })}
+                </Box>
+                <Typography sx={{ mt: 2, fontSize: 13, color: pal.subtext }}>
+                  {stale || loading ? 'Recalculating…' : selectedProgramme.calculation_note}
+                  {!stale && !loading && selectedProgramme.calculation_status === 'statutory_inputs_used' ? ` Qualifying spend: ${selectedProgramme.qualifying_spend_display}.` : ''}
+                </Typography>
+              </>
+            ) : <Typography sx={{ fontSize: 13, color: pal.subtext }}>No programme with defined statutory inputs is currently available.</Typography>}
+            <Button size="small" onClick={() => setStatutoryCosts({})} sx={{ mt: 1 }}>Clear cost inputs</Button>
+          </Box>
+        ) : <Alert severity="info" sx={{ mb: 2 }}>Indicative budget-based planning estimates only, not assessed against actual qualifying expenditure.</Alert>}
+        {scenario?.fx_note && <Alert severity="info" sx={{ mb: 2 }}>{scenario.fx_note} {scenario.fx_rates_date ? `Snapshot date: ${scenario.fx_rates_date}.` : ''}</Alert>}
+        {stale && scenario && <Alert severity="info" sx={{ mb: 2 }}>Updating results; previous estimates are not current.</Alert>}
 
         {/* Territory Comparison Table. Free users see a 5-row gated preview (the
             blurred bespoke card); paid users get the readable, filterable grid. */}
@@ -631,8 +707,8 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                 </Tooltip>
               </Box>
               <Box sx={{ width: '140px' }}><Typography sx={headerCellSx}>Est. Incentive</Typography></Box>
-              <Box sx={{ width: '140px' }}><Tooltip title="Estimated from territory score. Upload script for exact figures." placement="top"><Typography sx={headerCellSx}>~ Currency Adv.</Typography></Tooltip></Box>
-              <Box sx={{ width: '140px' }}><Typography sx={headerCellSx}>NET SAVING</Typography></Box>
+              <Box sx={{ width: '140px' }}><Tooltip title="Indicative exchange rate only. Currency denomination is not a cash saving." placement="top"><Typography sx={headerCellSx}>FX Rate</Typography></Tooltip></Box>
+              <Box sx={{ width: '140px' }}><Typography sx={headerCellSx}>EST. INCENTIVE TOTAL</Typography></Box>
               <Box sx={{ width: '110px' }}><Typography sx={headerCellSx}>Min Spend</Typography></Box>
               <Box sx={{ width: '120px' }}><Typography sx={headerCellSx}>Payment</Typography></Box>
               <Box sx={{ width: '80px' }}>
@@ -662,7 +738,6 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
             <Box sx={{ maxHeight: isFree ? 330 : 560, overflowY: isFree ? 'hidden' : 'auto' }}>
               {/* Data Rows */}
               {territories.map((t, index) => {
-                const caVal = caValue(t);
                 const locked = isFree && index >= FREE_VISIBLE;
                 const isTopScore = index === 0 && !isFree;
 
@@ -759,22 +834,13 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                       )}
                     </Box>
 
-                    {/* Currency Advantage */}
+                    {/* Currency conversion only, never a cash saving. */}
                     <Box sx={{ width: '140px' }}>
-                      {caVal !== 0 ? (
-                        <Tooltip title={t.currency_advantage_warning || `Score: ${t.currency_advantage_score}/100`}>
-                          <Typography
-                            sx={{
-                              fontFamily: font, fontWeight: 600, fontSize: '14px',
-                              color: valueColor(caVal),
-                            }}
-                          >
-                            {caVal > 0 ? '+' : ''}{formatLargeNumber(Math.round(caVal), sym)}
-                          </Typography>
-                        </Tooltip>
-                      ) : (
-                        <Typography sx={{ fontFamily: font, fontSize: '14px', color: pal.muted }}>N/A</Typography>
-                      )}
+                      <Tooltip title={t.fx_rate_date ? `Rate date: ${t.fx_rate_date}. Not a cost saving.` : 'Rate date unavailable.'}>
+                        <Typography sx={{ fontFamily: font, fontSize: '12px', color: pal.subtext }}>
+                          {formatScenarioFxRate(t, scenario?.budget_currency ?? budgetCurrency)}
+                        </Typography>
+                      </Tooltip>
                     </Box>
 
                     {/* Net Saving */}
@@ -855,7 +921,7 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                   </Box>
                 ) },
                 { key: 'programme', header: 'PROGRAMME', width: '240px', render: (t2) => (
-                  <Typography noWrap title={t2.programme_note || t2.programme || ''} sx={{ fontFamily: font, fontSize: '13px', color: pal.subtext }}>{t2.programme}</Typography>
+                  <Box><Typography noWrap title={t2.programme_note || t2.programme || ''} sx={{ fontFamily: font, fontSize: '13px', color: pal.subtext }}>{t2.programme}</Typography><Typography title={t2.calculation_note ?? ''} sx={{ fontSize: '11px', color: pal.muted }}>{t2.calculation_status === 'statutory_inputs_used' ? 'Conditional estimate' : t2.calculation_status === 'not_assessed' ? 'Not assessed' : 'Planning estimate'}</Typography></Box>
                 ) },
                 { key: 'rate_display', header: 'INCENTIVE RATE', width: '170px', render: (t2) => <Typography noWrap title={t2.rate_display || ''} sx={{ fontFamily: font, fontWeight: 600, fontSize: '14px', color: pal.value }}>{t2.rate_display}</Typography> },
                 { key: 'bankability_label', header: 'BANKABILITY', width: '120px', render: (t2) => (
@@ -869,13 +935,14 @@ export function WhatIfCalculator({ embedded = false }: { embedded?: boolean } = 
                     : <Typography sx={{ fontFamily: font, fontSize: '14px', color: pal.muted }}>N/A</Typography>
                 ) },
                 { key: 'estimated_rebate_display', header: 'EST. INCENTIVE', width: '140px', render: (t2) => <Typography sx={{ fontFamily: font, fontWeight: 600, fontSize: '14px', color: '#1A8C4E' }}>{t2.estimated_rebate_display}{t2.vfx_uplift_display ? ` (+${t2.vfx_uplift_display} VFX)` : ''}</Typography> },
-                { key: 'currency_advantage', header: '~ CURRENCY ADV.', width: '140px', sortValue: (t2) => caValue(t2), render: (t2) => {
-                  const cv = caValue(t2);
-                  return cv !== 0
-                    ? <Typography sx={{ fontFamily: font, fontWeight: 600, fontSize: '14px', color: valueColor(cv) }}>{cv > 0 ? '+' : ''}{formatLargeNumber(Math.round(cv), sym)}</Typography>
-                    : <Typography sx={{ fontFamily: font, fontSize: '14px', color: pal.muted }}>N/A</Typography>;
-                } },
-                { key: 'net_saving_display', header: 'NET SAVING', width: '140px', render: (t2) => <Typography sx={{ fontFamily: font, fontWeight: 700, fontSize: '15px', color: '#D4AF37' }}>{t2.net_saving_display}</Typography> },
+                { key: 'fx_rate', header: 'FX RATE', width: '140px', sortValue: (t2) => t2.fx_rate ?? -1, render: (t2) => (
+                  <Tooltip title={t2.fx_rate_date ? `Rate date: ${t2.fx_rate_date}. Not a cost saving.` : 'Rate date unavailable.'}>
+                    <Typography sx={{ fontFamily: font, fontSize: '12px', color: pal.subtext }}>
+                      {formatScenarioFxRate(t2, scenario?.budget_currency ?? budgetCurrency)}
+                    </Typography>
+                  </Tooltip>
+                ) },
+                { key: 'net_saving_display', header: 'EST. INCENTIVE TOTAL', width: '140px', render: (t2) => <Typography sx={{ fontFamily: font, fontWeight: 700, fontSize: '15px', color: '#D4AF37' }}>{t2.net_saving_display}</Typography> },
                 { key: 'min_spend', header: 'MIN SPEND', width: '140px', render: (t2) => <Typography sx={{ fontFamily: font, fontSize: '13px', color: pal.subtext }}>{t2.min_spend || '—'}</Typography> },
                 { key: 'payment_timeline', header: 'PAYMENT', width: '200px', render: (t2) => <Tooltip title={t2.payment_timeline || ''}><Typography sx={{ fontFamily: font, fontSize: '13px', color: pal.subtext }}>{t2.payment_timeline || '—'}</Typography></Tooltip> },
                 { key: 'overall_score', header: 'SCORE /100', width: '100px', render: (t2) => <Typography sx={{ fontFamily: font, fontWeight: 700, fontSize: '14px', color: t2.overall_score >= 60 ? '#1A8C4E' : t2.overall_score >= 40 ? '#D4AF37' : '#999' }}>{t2.overall_score}<Typography component="span" sx={{ fontWeight: 400, fontSize: '11px', color: pal.muted }}>/100</Typography></Typography> },
