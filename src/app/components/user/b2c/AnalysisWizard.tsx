@@ -1625,16 +1625,16 @@ export function AnalysisWizard() {
               processing is not confused with the optional Production
               Intelligence tick box below it. The no-training sentence is
               omitted on purpose, see the TODO in TermsOfService.tsx section 8.2:
-              neither provider's training terms are verified anywhere in this
+              the provider's training terms are not verified anywhere in this
               repository, so asserting it here would be a claim we cannot stand
               behind. Add it only once those terms are confirmed. */}
           <Box sx={{ ...card, p: 3, borderColor: t.gold }}>
             {sectionLabel('How your script is handled')}
             <Typography sx={{ color: t.textSecondary, fontSize: 13, lineHeight: 1.75 }}>
-              Your script is processed only to produce your report. To analyse it we transmit it over an encrypted
-              connection to our AI service providers (Anthropic, with OpenAI as failover), which process it solely to
-              generate that report. We do not store the uploaded file itself, and we do not sell your script or
-              disclose it to anyone for their own purposes. Full detail is in our{' '}
+              To generate your report, we transmit your script text over an encrypted connection to the Google
+              Gemini API for analysis. We do not send your script to other AI providers if Gemini is unavailable.
+              We do not store the uploaded file itself, sell your script, or submit it for advertising or model
+              improvement. Full detail, including the limits of our assurances about provider data handling, is in our{' '}
               <Link href="/privacy" target="_blank" rel="noopener noreferrer" sx={{ color: t.gold }}>Privacy Policy</Link>.
             </Typography>
           </Box>

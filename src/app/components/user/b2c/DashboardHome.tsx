@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Typography, Button, IconButton, CircularProgress, LinearProgress, Tooltip,
@@ -13,6 +13,7 @@ import { downloadReportPDF, pdfErrorMessage } from '@/services/report-pdf.servic
 import { useSnackbar } from 'notistack';
 import { DataTable } from './DataTable';
 import { ConfirmDialog } from '@/app/components/common/ConfirmDialog';
+import { getDashboardReportStats, getAllowanceSummary, allowancePeriodEndLabel } from './dashboard-summary';
 
 const REPORT_DELETE_REASONS = ['No longer needed', 'Created by mistake', 'Duplicate report', 'Incorrect or outdated data', 'Other'];
 
@@ -75,8 +76,17 @@ export function DashboardHome() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ReportRow | null>(null);
   const [usage, setUsage] = useState<PlanUsage | null>(null);
+  const [usageLoading, setUsageLoading] = useState(true);
+  const [reportsError, setReportsError] = useState(false);
+  const [usageError, setUsageError] = useState(false);
+  const [reportsUpdatedAt, setReportsUpdatedAt] = useState<Date | null>(null);
+  const [usageUpdatedAt, setUsageUpdatedAt] = useState<Date | null>(null);
+  const reportRequest = useRef(false);
+  const usageRequest = useRef(false);
 
   const loadReports = useCallback(async (opts?: { silent?: boolean }) => {
+    if (reportRequest.current) return;
+    reportRequest.current = true;
     if (!opts?.silent) setLoading(true);
     try {
       const data = await apiClient.get<ReportApiResponse[]>('/api/reports', { auth: true });
@@ -98,18 +108,30 @@ export function DashboardHome() {
         };
       });
       setReports(mapped);
+      setReportsUpdatedAt(new Date());
+      setReportsError(false);
     } catch {
-      /* leave existing rows in place */
+      // Keep the last successful list, but never present it as current.
+      setReportsError(true);
     } finally {
-      if (!opts?.silent) setLoading(false);
+      reportRequest.current = false;
+      setLoading(false);
     }
   }, []);
 
   const loadUsage = useCallback(async () => {
+    if (usageRequest.current) return;
+    usageRequest.current = true;
+    setUsageLoading(true);
     try {
       setUsage(await apiClient.get<PlanUsage>('/api/subscriptions/usage', { auth: true }));
+      setUsageUpdatedAt(new Date());
+      setUsageError(false);
     } catch {
-      /* keep the last known figures rather than flashing a wrong zero */
+      setUsageError(true);
+    } finally {
+      usageRequest.current = false;
+      setUsageLoading(false);
     }
   }, []);
 
@@ -145,51 +167,14 @@ export function DashboardHome() {
     };
   }, [loadReports, loadUsage]);
 
-  const stats = useMemo(() => {
-    const completed = reports.filter((r) => r.status === 'Completed').length;
-    const thisMonth = reports.filter((r) => {
-      const d = new Date(r.createdAt); const now = new Date();
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    }).length;
-    return { generated: reports.length, thisMonth, active: completed };
-  }, [reports]);
-
-  const plan = usage?.plan || user?.plan || 'free';
-  // Only claim "Unlimited" when the server actually said so. Defaulting to
-  // Infinity while usage is still loading, or after the request failed, told a
-  // Professional subscriber they had unlimited reports — the same class of lie
-  // as the old hardcoded table, just with a different wrong number.
-  const usageKnown = usage !== null;
-  const periodLimit = usage?.reports_limit ?? Infinity;
-
-  // Was hardcoded to "Renews monthly", which is wrong for any account whose
-  // period isn't a month — demo and comped accounts are issued a long
-  // non-renewing window, so the old copy told those users an allowance would
-  // come back when it never does.
-  //
-  // Judged on the period's LENGTH rather than time remaining: a granted
-  // allowance is long however late you look at it, and length needs no "now",
-  // which keeps this pure for render.
-  const renewalLabel = (() => {
-    const { period_start: start, period_end: end } = usage ?? {};
-    if (!end) return '';
-    const endDate = new Date(end);
-    if (Number.isNaN(endDate.getTime())) return '';
-    const startDate = start ? new Date(start) : null;
-    if (startDate && !Number.isNaN(startDate.getTime())) {
-      const days = (endDate.getTime() - startDate.getTime()) / 86_400_000;
-      // Longer than a year is a granted allowance, not a billing cycle.
-      if (days > 366) return 'Does not renew';
-    }
-    return `Renews ${endDate.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
-  })();
-  const usedThisPeriod = usage?.reports_used ?? 0;
-  const remaining = usage?.reports_remaining ?? Infinity;
-  const payCredits = usage?.credits_remaining ?? 0; // pay-per-report credits (0 on free)
-  // "Scripts remaining" = what the user can generate right now: plan allowance
-  // left this period PLUS any pay-per-report credits. This is the same sum the
-  // generation gate applies, so the number shown and the number enforced agree.
-  const creditsRemaining = Number.isFinite(remaining) ? remaining + payCredits : Infinity;
+  const stats = useMemo(() => getDashboardReportStats(reports), [reports]);
+  const reportsKnown = reportsUpdatedAt !== null;
+  const allowance = getAllowanceSummary(usageError ? null : usage);
+  const usageKnown = allowance !== null;
+  const plan = usageKnown && usage ? usage.plan : user?.plan || 'free';
+  // The usage endpoint gives a period end, not an auto-renewal decision.
+  const renewalLabel = usageKnown ? allowancePeriodEndLabel(usage?.period_end) : '';
+  const payCredits = usageKnown ? (usage?.credits_remaining ?? 0) : 0;
 
   // The dashboard's "Recent Reports" widget only ever shows the last 5 —
   // the full list (and its stats above) still reflects every report.
@@ -240,9 +225,9 @@ export function DashboardHome() {
       {/* Stat cards */}
       <Box data-tour="stats" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2, mb: 3 }}>
         {[
-          { label: 'REPORTS GENERATED', value: pad(stats.generated), sub: stats.thisMonth ? `+${stats.thisMonth} this month` : 'No reports yet', gold: false },
-          { label: 'SCRIPTS REMAINING', value: !usageKnown ? '—' : pad(Number.isFinite(creditsRemaining) ? creditsRemaining : '∞'), sub: !usageKnown ? 'Checking your plan' : plan === 'free' ? 'Free plan credit' : (payCredits > 0 ? 'Incl. pay-per-report' : 'Reports left this period'), gold: true },
-          { label: 'ACTIVE PROJECTS', value: pad(stats.active), sub: stats.active ? 'In production pipeline' : 'Start your first', gold: false },
+          { label: 'COMPLETED REPORTS', value: reportsKnown ? pad(stats.completed) : '—', sub: reportsKnown ? `${stats.completedThisMonth} created this month${reportsError ? ' · last known' : ''}` : loading ? 'Loading reports' : 'Reports unavailable', gold: false },
+          { label: 'REPORTS REMAINING', value: allowance ? pad(allowance.totalRemaining) : '—', sub: !usageKnown ? usageLoading ? 'Checking your plan' : 'Allowance unavailable' : payCredits > 0 ? 'Includes pay-per-report credits' : 'Reports left this period', gold: true },
+          { label: 'REPORTS IN PROGRESS', value: reportsKnown ? pad(stats.pending) : '—', sub: reportsKnown ? `${stats.failed} failed${reportsError ? ' · last known' : ''}` : loading ? 'Loading reports' : 'Reports unavailable', gold: false },
         ].map((s) => (
           <Box key={s.label} sx={{ ...card, p: 2.75 }}>
             <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.14em', color: t.textSecondary, mb: 1 }}>{s.label}</Typography>
@@ -251,6 +236,19 @@ export function DashboardHome() {
           </Box>
         ))}
       </Box>
+
+      {(reportsError || usageError || (!usageKnown && !usageLoading)) && (
+        <Box role="alert" sx={{ ...card, p: 2, mb: 3 }}>
+          <Typography sx={{ color: t.textPrimary, fontWeight: 700 }}>Dashboard data could not be refreshed</Typography>
+          {reportsError && <Typography sx={{ color: t.textSecondary, fontSize: 13 }}>
+            {reportsUpdatedAt ? `Reports are last known as of ${reportsUpdatedAt.toLocaleString()}.` : 'Reports could not be loaded.'}
+          </Typography>}
+          {(usageError || !usageKnown) && <Typography sx={{ color: t.textSecondary, fontSize: 13 }}>
+            {usageUpdatedAt ? `Current allowance unavailable; last response at ${usageUpdatedAt.toLocaleString()}.` : 'Current allowance could not be loaded.'}
+          </Typography>}
+          <Button size="small" onClick={() => { void loadReports(); void loadUsage(); }} sx={{ mt: 1 }}>Retry dashboard</Button>
+        </Box>
+      )}
 
       {/* Plan usage */}
       <Box data-tour="plan-usage" sx={{ ...card, p: 2.75, mb: 3 }}>
@@ -262,21 +260,23 @@ export function DashboardHome() {
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
           <Typography sx={{ fontSize: 13, color: t.textSecondary }}>
-            {!usageKnown
-              ? 'Checking your plan allowance'
-              : Number.isFinite(periodLimit)
-                ? `${usedThisPeriod} / ${periodLimit} reports used this period`
-                : 'Unlimited reports this period'}
+            {!allowance
+              ? usageLoading ? 'Checking your plan allowance' : 'Plan allowance unavailable'
+              : allowance.unlimited
+                ? `${allowance.used} reports used this period · unlimited`
+                : `${allowance.used} / ${allowance.limit} reports used this period`}
           </Typography>
           <Typography sx={{ fontSize: 13, fontWeight: 700, color: t.gold }}>
-            {!usageKnown ? '—' : Number.isFinite(remaining) ? `${remaining} remaining` : 'Unlimited'}
+            {!allowance ? '—' : allowance.unlimited ? 'Unlimited' : `${allowance.planRemaining} remaining`}
           </Typography>
         </Box>
-        <LinearProgress
-          variant="determinate"
-          value={!usageKnown ? 0 : Number.isFinite(periodLimit) ? Math.min(100, (usedThisPeriod / periodLimit) * 100) : 100}
-          sx={{ height: 6, borderRadius: 3, bgcolor: t.goldDim, '& .MuiLinearProgress-bar': { bgcolor: t.gold } }}
-        />
+        {allowance && !allowance.unlimited && (
+          <LinearProgress
+            variant="determinate"
+            value={allowance.progress}
+            sx={{ height: 6, borderRadius: 3, bgcolor: t.goldDim, '& .MuiLinearProgress-bar': { bgcolor: t.gold } }}
+          />
+        )}
       </Box>
 
       {/* Recent reports */}
@@ -289,6 +289,11 @@ export function DashboardHome() {
 
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress sx={{ color: t.gold }} /></Box>
+      ) : reportsError && reports.length === 0 ? (
+        <Box sx={{ ...card, p: 4, textAlign: 'center' }}>
+          <Typography sx={{ color: t.textPrimary }}>Reports are temporarily unavailable.</Typography>
+          <Button size="small" onClick={() => void loadReports()} sx={{ mt: 1 }}>Retry reports</Button>
+        </Box>
       ) : reports.length === 0 ? (
         <Box sx={{ ...card, p: { xs: 4, md: 8 }, textAlign: 'center' }}>
           <Box sx={{ width: 56, height: 56, borderRadius: '14px', bgcolor: t.goldDim, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', mb: 2 }}>

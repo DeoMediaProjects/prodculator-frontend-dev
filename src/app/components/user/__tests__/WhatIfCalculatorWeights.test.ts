@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatScenarioFxRate } from '@/services/calculator.service';
 
 import { SCORE_WEIGHTS_INFO as PRIVATE_SCORE_WEIGHTS_INFO } from '../WhatIfCalculator';
 import { SCORE_WEIGHTS_INFO as PUBLIC_SCORE_WEIGHTS_INFO } from '../PublicWhatIfCalculator';
@@ -61,5 +62,17 @@ describe('What If calculator score weights', () => {
 
     expect(allLabels).not.toContain('Programme Reliability');
     expect(allLabels).toContain('Incentive Reliability');
+  });
+});
+
+
+describe('What If FX conversion display', () => {
+  it('shows a conversion rate, not a percentage-based cash saving', () => {
+    expect(formatScenarioFxRate({ fx_rate: 2085, territory_currency: 'NGN' }, 'GBP')).toBe('1 GBP = 2,085 NGN');
+    expect(formatScenarioFxRate({ fx_rate: 0.75, territory_currency: 'GBP' }, 'USD')).toBe('1 USD = 0.75 GBP');
+  });
+  it('does not manufacture a rate for an unavailable or redacted rate', () => {
+    expect(formatScenarioFxRate({ fx_rate: null, territory_currency: 'EUR' }, 'GBP')).toBe('N/A');
+    expect(formatScenarioFxRate({ fx_rate: 0, territory_currency: 'EUR' }, 'GBP')).toBe('N/A');
   });
 });
